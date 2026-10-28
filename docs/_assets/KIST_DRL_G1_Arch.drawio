@@ -539,7 +539,7 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="zibqCbY97YaWc8xZ2RZ7-4" connectable="0" parent="cIMrLoLIK3Qq1qA13unu-1" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="&lt;b style=&quot;color: rgb(45, 58, 82); font-size: 14px;&quot;&gt;Camera (head · right wrist)&lt;/b&gt;" vertex="1">
-          <mxGeometry relative="1" x="0.9697" y="1" as="geometry">
+          <mxGeometry relative="1" x="0.94" y="1" as="geometry">
             <mxPoint as="offset" />
           </mxGeometry>
         </mxCell>
