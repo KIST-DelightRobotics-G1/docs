@@ -527,7 +527,7 @@
             <mxPoint x="-1" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="cIMrLoLIK3Qq1qA13unu-1" edge="1" parent="1" source="es_cam" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=14;strokeColor=#2D3A52;fontColor=#2D3A52;labelBackgroundColor=#FFFFFF;endArrow=classic;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.25;entryDx=0;entryDy=0;" target="detector" value="&lt;b&gt;Camera (head · right wrist)&lt;/b&gt;">
+        <mxCell id="cIMrLoLIK3Qq1qA13unu-1" edge="1" parent="1" source="es_cam" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=14;strokeColor=#2D3A52;fontColor=#2D3A52;labelBackgroundColor=#FFFFFF;endArrow=classic;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.25;entryDx=0;entryDy=0;" target="detector" value="&lt;b&gt;Camera&lt;/b&gt;">
           <mxGeometry relative="1" x="0.901" y="415" as="geometry">
             <mxPoint as="offset" />
             <Array as="points">
@@ -538,7 +538,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="zibqCbY97YaWc8xZ2RZ7-4" connectable="0" parent="cIMrLoLIK3Qq1qA13unu-1" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="&lt;b style=&quot;color: rgb(45, 58, 82); font-size: 14px;&quot;&gt;Camera&lt;/b&gt;" vertex="1">
+        <mxCell id="zibqCbY97YaWc8xZ2RZ7-4" connectable="0" parent="cIMrLoLIK3Qq1qA13unu-1" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="&lt;b style=&quot;color: rgb(45, 58, 82); font-size: 14px;&quot;&gt;Camera (head · right wrist)&lt;/b&gt;" vertex="1">
           <mxGeometry relative="1" x="0.9697" y="1" as="geometry">
             <mxPoint as="offset" />
           </mxGeometry>
