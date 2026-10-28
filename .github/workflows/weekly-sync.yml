@@ -30,7 +30,7 @@ jobs:
       - name: Detect changes since last sync
         id: detect
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.G1_READ_TOKEN }}   # reads the other (private) repos
         run: |
           python tools/sync_repos.py --report sync_report.md --json sync.json
           if grep -q "변경이 없습니다" sync_report.md; then
