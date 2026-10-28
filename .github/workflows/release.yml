@@ -39,6 +39,8 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Fetch source repos into _src/
+        env:
+          GH_TOKEN: ${{ secrets.G1_READ_TOKEN }}   # private dev repos (read-only)
         run: python tools/fetch_sources.py
 
       - name: Export C4 SVG from .drawio (warning on failure)
