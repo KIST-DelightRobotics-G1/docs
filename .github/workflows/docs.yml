@@ -2,13 +2,14 @@
 #
 # Pages 설정: Settings → Pages → Build and deployment → Source = "GitHub Actions"
 #
-# 소스 포함 빌드(internal 프로파일)다. tools/fetch_sources.py 가 개발 레포 8개를
-# _src/ 로 받아오고, StrictDoc이 File 관계로 연결된 파일을 Source coverage 로
-# 렌더링한다. 개발 레포가 비공개라 secrets.G1_READ_TOKEN (org 전체 Contents 읽기 전용)
-# 으로 받는다.
+# 빌드를 두 번 한다.
+#   internal — tools/fetch_sources.py 가 개발 레포 8개를 _src/ 로 받아(secrets.G1_READ_TOKEN,
+#              org 전체 Contents 읽기 전용) File 관계를 검증한다. 결과물은 올리지 않는다.
+#   public   — 소스 추적성을 뺀 사이트. 이것만 Pages 로 배포한다.
+# 이 레포는 공개, 개발 레포는 비공개다. 공개 레포의 artifact 는 누구나 받을 수 있으므로
+# 소스가 들어간 internal 결과물은 절대 upload 하지 않는다.
 #
-# 배포: 무료 플랜에서는 비공개 레포가 Pages 를 쓸 수 없다. 공개 방식을 정할 때까지
-# deploy 는 건너뛴다. 다시 켜려면 repo variable PAGES_ENABLED=true.
+# deploy 는 repo variable PAGES_ENABLED=true 일 때만 돈다.
 #
 # 검사 정책: 문법 위반·끊어진 UID 참조·없는 File 경로는 export 자체가 실패한다
 # (도구 특성). 그 외 검사는 경고(continue-on-error)로 둔다.
@@ -76,7 +77,13 @@ jobs:
         run: python tools/fetch_sources.py
 
       # export 자체가 검증기다. 문법 위반·끊어진 UID·없는 File 경로는 여기서 실패한다.
-      - name: Build documentation (with source traceability)
+      # 결과물(소스 포함)은 검증용이라 올리지 않는다.
+      - name: Validate with source traceability (internal, not published)
+        run: strictdoc export . --output-dir output_internal
+
+      - name: Build documentation (public, no source)
+        env:
+          SDOC_PROFILE: public
         run: strictdoc export . --output-dir output
 
       # StrictDoc 결과물은 _static/ 과 _source_files/ 를 쓴다. Jekyll은 언더스코어

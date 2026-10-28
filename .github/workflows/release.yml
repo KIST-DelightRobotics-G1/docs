@@ -5,6 +5,9 @@
 #
 # 수동 실행(workflow_dispatch)도 가능하다 — 태그 없이 현재 커밋 기준으로 산출물만 만든다.
 #
+# 공개 레포라 릴리스 산출물은 public 프로파일(소스 추적성 제외)로 만든다. 소스가 들어간
+# internal 빌드는 docs.yml 에서 검증만 한다.
+#
 # PDF 는 StrictDoc html2pdf(html2pdf4doc) 가 Chrome 을 구동해 만든다. ubuntu-latest 러너에
 # Google Chrome 이 기본 설치되어 있다. 실패해도 릴리스는 진행한다(경고).
 
@@ -26,6 +29,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      SDOC_PROFILE: public
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,11 +42,6 @@ jobs:
 
       - name: Install StrictDoc
         run: pip install -r requirements.txt
-
-      - name: Fetch source repos into _src/
-        env:
-          GH_TOKEN: ${{ secrets.G1_READ_TOKEN }}   # private dev repos (read-only)
-        run: python tools/fetch_sources.py
 
       - name: Export C4 SVG from .drawio (warning on failure)
         continue-on-error: true
