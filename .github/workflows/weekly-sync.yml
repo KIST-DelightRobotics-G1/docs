@@ -5,6 +5,10 @@
 # File 관계 파손)를 뽑아 Issue 로 올린다. 판단·반영은 사람이 `/g1-sync` 로 한다.
 #
 # 변경이 하나도 없으면 Issue 를 만들지 않는다.
+#
+# 리포트에 비공개 레포의 커밋 제목과 코드 줄이 들어간다. 이 레포가 공개인 동안에는
+# Issue·artifact 가 누구에게나 보이므로 job 을 건너뛴다(레포가 비공개면 다시 돈다).
+# 그동안 변경 감지는 로컬 /g1-sync 가 tools/sync_repos.py 로 직접 한다.
 
 name: weekly-sync
 
@@ -19,6 +23,7 @@ permissions:
 
 jobs:
   detect:
+    if: github.event.repository.private
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
