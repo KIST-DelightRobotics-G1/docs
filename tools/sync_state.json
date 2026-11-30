@@ -1,13 +1,13 @@
 {
-  "cortex": "edb350516c8f354adc272ad3b66dcc8ff0ffa1f2",
-  "cortex-gui": "66b6a268efa50b092b49ac586eb9ad7c5fa4ffee",
-  "data-collector": "fc58997c54e55d178bb0c5f241381ced477677f9",
-  "docs": "f9e1de3d8e763fb4944629feb62ecbebec618fae",
-  "ext-sensor-io": "8ec20e9947eee649b3b1bcd4e9e1f56376a38f3d",
-  "gearsonic-inference": "bf47fbb3291534ce0d608667aa06b6f843570265",
+  "cortex": "16dda5d9b3320e64adca48b57bf3562d4c97ed8e",
+  "cortex-gui": "64b393214b5653fbebe58ab8f0a9ebecaeeb1f26",
+  "data-collector": "ade9f18ae2118324bdfd4b79b0a6bc72374fd63a",
+  "docs": "fa5597dd2e275931feb327a4fc5a53cd95fe13bf",
+  "ext-sensor-io": "40d7963127a7b64a2ed078339f3f3fc9b67074c4",
+  "gearsonic-inference": "a5c35fe315f3fd647509181cb5201a040e403e79",
   "interface-msgs": "b732e2ff7c46e7c174bf49b5add12ddae2c25e9d",
-  "navigation-planner": "098f198b5c6188ed8fa291c7d7e4629e7b228798",
+  "navigation-planner": "e6abf6b5effea05880eb314b161757f45aa6b8cc",
   "safety-controller": "265532b13cd6488c8158b9da34fd8d78fc8b08be",
-  "vision-training": "89925faa229732b13fd9f3454c173228d115a9e3",
-  "vla-inference": "a5c740b3496f4e8622a6ba37a7ef12b710e5cf1b"
+  "vision-training": "6cd3c45e2604ce63f1a515d4177bda932182a2c0",
+  "vla-inference": "feed8143bc7300d3a1190d281081e32855199192"
 }
