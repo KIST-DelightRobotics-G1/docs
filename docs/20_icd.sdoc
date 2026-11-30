@@ -471,7 +471,9 @@ STATEMENT: >>>
         n_llm_node -.->|"ICD-81"| n_Gemini_API
         n_nav_planner -->|"ICD-82"| n_orchestrator_node
         n_detector_node -->|"ICD-84"| n_Cortex
+        n_detector_node -->|"ICD-88"| n_orchestrator_node
         n_nav_planner -->|"ICD-72"| n_gearsonic
+        n_vla_inference -->|"ICD-89"| n_gearsonic
    </pre>
    </div>
 <<<
@@ -501,8 +503,10 @@ status 만으로** 완료·실패를 판정한다. 완료 기준(nav 도착 반�
      - 수신 후 100 ms 안에 RUNNING 을 처음 발행한다
    * - IDLE
      - Cmd 수신, 미지원 action · 불량 args · 빈 instruction (VLA)
-     - FAILED
-     - ``detail`` = ``unsupported: <무엇이>``
+     - FAILED 또는 IDLE
+     - nav: FAILED ``detail`` = ``unsupported: <무엇이>``. vla-inference (2026-11-17 재구성 이후):
+       로그만 남기고 무시해 IDLE 그대로 — 오케스트레이터는 ``accept_timeout_s`` 뒤 ``not accepted``
+       로 끝낸다. 학습 문장 없는 VLA 동작은 오케스트레이터가 보내기 전에 거절한다 (7 절)
    * - IDLE
      - cancel 수신
      - IDLE
@@ -533,21 +537,22 @@ status 만으로** 완료·실패를 판정한다. 완료 기준(nav 도착 반�
      - RUNNING
      - 무시. 오케스트레이터는 IDLE 인 모듈에만 Cmd 를 보낸다 (3 절) — **Cmd 로 하는 선점은 없다**
    * - DONE · FAILED
-     - 3회(0.3 s) 발행 완료
+     - 결과 보고 끝 (nav: 3회 · 0.3 s / VLA: 몸이 멈춤, 1.0 ~ 3.5 s)
      - IDLE
-     -
+     - VLA 는 DONE 이 동작 도중에 나므로 관절 속도로 몸이 멈춘 것을 확인한 뒤 IDLE 을 낸다
+       (최소 1.0 s, 최대 3.5 s — 상한은 오케스트레이터 ``idle_wait_s`` 4 s 보다 짧게 둔다)
    * - DONE · FAILED
-     - 3회 중 Cmd 수신
+     - IDLE 전에 Cmd 수신
      - 모듈 재량
-     - 받아서 시작하거나 무시한다 (vla-inference 는 받는다). 오케스트레이터는 IDLE 뒤에만 보내므로 생기지 않는다
+     - 받아서 시작하거나 무시한다 (vla-inference 는 무시한다). 오케스트레이터는 IDLE 뒤에만 보내므로 생기지 않는다
 
 **2. 발행 규칙** (모듈)
 
 - 10 Hz 상시 발행한다. IDLE 도 낸다. 시작 직후 첫 메시지는 IDLE 이다.
 - ``plan_id`` · ``index`` · ``action`` 은 받은 Cmd 값을 그대로 되돌린다. IDLE 이면 ``""`` / ``0``.
 - ``stamp_ns`` 는 발행 시각(epoch ns)이다. 오케스트레이터가 신선도 판정에 쓴다.
-- 한 subtask 의 결과(DONE 또는 FAILED)는 하나다. 3회 반복은 같은 결과의 재발행이며, 그 뒤 같은
-  index 로 RUNNING 을 다시 내지 않는다.
+- 한 subtask 의 결과(DONE 또는 FAILED)는 하나다. IDLE 전까지의 반복(nav 3회 · VLA 몸이 멈출 때까지)은
+  같은 결과의 재발행이며, 그 뒤 같은 index 로 RUNNING 을 다시 내지 않는다.
 - ``progress`` 는 0~1, 없으면 0. 디버그·표시용이며 판정에 쓰지 않는다.
 - **IDLE 은 "정리 완료, 새 Cmd 받을 수 있음" 이다.** IDLE 을 내기 전에 동작 정지와 내부 큐 ·
   스레드 정리를 끝낸다.
@@ -576,6 +581,9 @@ status 만으로** 완료·실패를 판정한다. 완료 기준(nav 도착 반�
 - 남은 단계가 없고 LLM 의 ``end`` 를 받았으면 계획 완료다. ``end`` 가 없으면 ``step_wait_s``
   동안 다음 줄을 기다린다. ``end`` 는 경계 표시일 뿐이며 성공의 근거는 언제나 모듈의 DONE 이다.
 - 한 시점에 실행 중인 subtask 는 하나다. 두 모듈에 동시에 Cmd 를 보내지 않는다.
+- ``skip_nav`` 가 true 면 ``move_to`` 를 nav 에 보내지 않고 도착한 것으로 기록한다 (``at`` 갱신 포함).
+  로봇을 손으로 옮겨 두는 VLA 단독 벤치용이다. cortex 기본값(``cortex_params.yaml``)이 벤치라 true 이고,
+  시연은 ``config/demo_full.yaml`` 을 겹쳐 false 로 둔다 (cortex #58 · #60).
 
 **4. 취소** (새 발화로 계획을 바꿀 때 포함)
 
@@ -609,13 +617,13 @@ Cmd 로 하는 선점이 없으므로 **cancel 이 멈추는 유일한 경로다
      - 모듈
      -
    * - DONE · FAILED 반복
-     - 3회 (0.3 s)
+     - nav 3회 (0.3 s) · VLA 몸이 멈출 때까지 (1.0 ~ 3.5 s)
      - 모듈
-     - RELIABLE QoS 전제의 유실 대비
+     - nav: RELIABLE QoS 전제의 유실 대비. VLA: 관절 속도로 정지 확인 (lowstate 가 없으면 고정 3 s)
    * - 완료 기준
      - 모듈 내부
      - 모듈
-     - 예: VLA 진행도 0.7
+     - 예: VLA 진행도 0.7 (헤드별로 다를 수 있음)
    * - ``accept_timeout_s``
      - 0.5 s (+1회 재전송)
      - 오케스트레이터
@@ -625,13 +633,13 @@ Cmd 로 하는 선점이 없으므로 **cancel 이 멈추는 유일한 경로다
      - 오케스트레이터
      - 10 Hz 에서 10회 연속 누락
    * - ``idle_wait_s``
-     - 1.0 s
+     - 4.0 s
      - 오케스트레이터
-     - DONE → IDLE
+     - DONE → IDLE 기한. VLA 정지 확인 상한(3.5 s)보다 길어야 한다 (cortex #58, 1.0 s 에서 변경)
    * - ``step_timeout_s``
-     - nav 60 s · VLA 30 s
+     - nav 60 s · VLA 300 s
      - 오케스트레이터
-     - 실기 측정 후 조정
+     - VLA 는 진행도 정체 판정이 시작 60 s 뒤부터라 넉넉히 둔다 (cortex #56 · #58)
    * - ``step_wait_s``
      - 5 s
      - 오케스트레이터
@@ -671,41 +679,60 @@ Cmd 로 하는 선점이 없으므로 **cancel 이 멈추는 유일한 경로다
 **7. VLA instruction 어휘**
 
 vla-inference 의 진행도 헤드는 ``probes.json`` (학습 문장 → 헤드 파일) 에서 받은 ``instruction`` 과
-**글자까지 같은 키** 의 헤드만 고른다. 다르면 진행도 판정이 없어 DONE 이 오지 않고 단계 타임아웃으로
-끝난다. 그래서 VLA 단계의 ``instruction`` 은 **VLA 학습 문장과 글자까지 같아야 한다.**
+**글자까지 같은 키** 의 헤드만 고른다. 다르면 진행도 판정이 없어 DONE 이 오지 않는다. 그래서 VLA 단계의
+``instruction`` 은 **VLA 학습 문장과 글자까지 같아야 한다.**
 
 - **문장의 원본은 cortex** ``src/cortex_cognition/config/vla_prompts.yaml`` 이다. 키는 ``동작(인자)``
   (예 ``open(fridge_door)``), 값은 ``probes.json`` 의 키 문장 그대로다. **VLA 담당이 채운다.**
-- 오케스트레이터는 이 표를 먼저 찾고, 없거나 비어 있으면 ``config/actions.yaml`` · ``plan_rewrites.yaml``
-  의 템플릿 문장을 보내며 경고를 남긴다 (기동 로그 ``NOT FILLED`` 목록, VLA 전송마다 경고).
+- **표에 문장이 없는 VLA 동작은 보내지 않는다** (cortex #58). LLM 계획의 단계면 계획을 멈추고
+  ``unsupported: no VLA training sentence for <키>`` 로 안내한다. 시연 보정으로 끼워 넣는 단계
+  (``plan_rewrites.yaml``) 면 그 단계만 빼고 계획을 잇는다 (이벤트 ``REWRITE_SKIPPED``).
+  기동 로그의 ``NOT FILLED`` 목록이 이렇게 거절될 동작이다.
+- 표 파일이 없거나 ``vla_prompts_path: ''`` 이면 예전처럼 ``config/actions.yaml`` · ``plan_rewrites.yaml``
+  의 템플릿 문장을 보낸다 (거절 없음). 진행도 헤드가 없는 mock VLA 로 도는 오프라인 데모
+  (``llm_demo.launch.py``) 가 이렇게 쓴다 (cortex #59).
+- LLM 이 ``take_out`` 을 내면 검증기 2 가 ``pick`` 으로 바꾼다 (``capabilities.yaml`` ``action_aliases``,
+  cortex #58). vla-inference 는 동작 이름으로 헤드(task family)를 고르는데 ``take_out`` 은 그 표에 없다.
 - 학습 문장을 바꾸면 이 파일도 같이 고친다.
 
 .. list-table::
-   :widths: 34 66
+   :widths: 34 26 40
    :header-rows: 1
 
    * - 키 (시연 동작)
-     - 표가 비어 있을 때 보내는 템플릿 문장
-   * - ``open(fridge_door)`` — **기입됨**
-     - Open the refrigerator door.
-   * - ``approach(fridge)`` — 시연 보정 삽입, **기입됨**
-     - Approach the refrigerator.
-   * - ``pick(cucumber)`` — **기입됨**
-     - Pick up the cucumber.
-   * - ``take_out(cucumber,fridge)`` — **기입됨** (``pick(cucumber)`` 과 같은 문장)
-     - Take the cucumber out of the refrigerator.
-   * - ``step_back(fridge)`` — 시연 보정 삽입
-     - Step back from the refrigerator.
+     - 상태 (2026-11-30)
+     - VLA 헤드 (``config/embodiment_map.yaml``)
+   * - ``align(fridge)`` — 시연 보정 삽입
+     - **기입됨** (align 전용 문장)
+     - ``unitree_g1_sonic_loco``
+   * - ``approach(fridge)`` — 시연 보정 삽입
+     - **기입됨**
+     - ``unitree_g1_sonic_loco``
+   * - ``open(fridge_door)``
+     - **기입됨**
+     - ``unitree_g1_sonic_manip``
+   * - ``pick(cucumber)``
+     - **기입됨**
+     - ``unitree_g1_sonic_manip``
+   * - ``take_out(cucumber,fridge)``
+     - **기입됨** (``pick(cucumber)`` 과 같은 문장)
+     - — (``pick`` 으로 바뀌어 나간다)
    * - ``close(fridge_door)``
-     - Close the refrigerator door.
+     - **기입됨**
+     - ``unitree_g1_sonic_etc``
+   * - ``step_back(fridge)`` — 시연 보정 삽입
+     - 비어 있음 → 삽입하지 않음
+     - —
    * - ``place(cucumber,table)``
-     - Place the cucumber on the table.
+     - 비어 있음 → 거절
+     - —
    * - ``handover(cucumber,user)``
-     - Hand the cucumber to the person.
+     - 비어 있음 → 거절
+     - ``unitree_g1_sonic_etc``
 
-2026-10-15 현재 open · approach · pick 은 VLA 학습 문장이 들어가 있다 (cortex #31). 시연 발화에 LLM 은
-매번 ``take_out(cucumber, fridge)`` 를 내므로 같은 동작인 ``pick`` 의 문장을 그대로 쓴다 (cortex #45).
-``step_back`` · ``close`` · ``place`` · ``handover`` 는 비어 있다 — VLA 팀 확인 필요.
+헤드에 없는 동작은 vla-inference 의 기본 헤드로 돈다. ``close`` 는 뒤로 물러서며 닫는 한 동작
+("Step back from the fridge and close the door with the right hand.") 이라 ``step_back`` 문장이 비어
+있어도 시연에 빈틈이 없다.
 <<<
 
 [TEXT]
@@ -718,7 +745,7 @@ STATEMENT: >>>
 
 대상 모듈이 IDLE 이 된 뒤(``RULE-SUBTASK`` 3 절), Cmd 를 보내기 직전에 ``config/actions.yaml`` 의
 ``precheck`` 표대로 묻는다. 값이 목록이면 **모두 보여야** 한다 (AND). 표에 없는 동작
-(``move_to`` · ``place`` · ``approach`` · ``step_back`` 등)은 묻지 않는다.
+(``move_to`` · ``place`` · ``align`` · ``approach`` · ``step_back`` 등)은 묻지 않는다.
 
 .. list-table::
    :widths: 45 55
@@ -776,24 +803,36 @@ STATEMENT: >>>
 **4. 프로필**
 
 .. list-table::
-   :widths: 30 32 38
+   :widths: 22 22 24 32
    :header-rows: 1
 
    * -
-     - 데모 (``llm_demo.launch.py``)
-     - 실기 (``cortex.launch.py`` · ``cortex_params.yaml``)
+     - 오프라인 데모 (``llm_demo.launch.py``)
+     - 벤치 = 기본값 (``cortex.launch.py``)
+     - 시연 (``detector_profile:=config/demo_full.yaml`` ``gui:=true``)
    * - detector
+     - ``always`` 스텁
      - ``always`` 스텁 (가중치 불필요)
      - ``yolo`` · ``/models/cortex/yolo26s_fridge_cucumber_continued.pt`` (SHA-256 고정, 없으면 기동 실패)
    * - 신뢰도 기준
      - —
+     - —
      - 0.25
    * - ``detector_fail_open``
      - true
+     - false (스텁이 늘 "보임" 이라 영향 없음)
      - false
    * - ``precheck_timeout_s`` / ``precheck_retry_s``
      - 0 (한 번만)
      - 1.0 s / 0.1 s
+     - 1.0 s / 0.1 s
+   * - nav (``skip_nav``)
+     - mock nav
+     - 보내지 않음 (true)
+     - nav-planner (false)
+
+cortex 기본값은 VLA 단독 벤치다 (cortex #58 · #60). 시연 설정은 ``demo_full.yaml`` 하나에 모여 있고,
+검토된 v3 detector 정책(``fridge_detector_v3.yaml``)은 "기본값 + ``demo_full.yaml``" 기준으로 테스트한다.
 
 cortex 도커 이미지에 CUDA PyTorch · ultralytics 가 들어 있다. 실기는 ``docker/run.sh`` 가 GPU 를
 열고 호스트 ``~/models/cortex`` 를 ``/models/cortex`` 로 읽기 전용 마운트한다 (``CORTEX_GPUS`` ·
@@ -804,7 +843,8 @@ cortex 도커 이미지에 CUDA PyTorch · ultralytics 가 들어 있다. 실기
 - ``fridge_door`` 는 ``refrigerator`` 클래스의 **존재** 만 본다. 문이 열렸는지, 닿을 수 있는지는 판정하지 않는다.
 - 2 클래스 가중치(냉장고 · 오이)에는 ``person`` 이 없어 ``user`` 는 ``unsupported_class`` 다 —
   실기 프로필에서 **handover 는 막힌다.**
-- 실행 후 확인(문 열림 · 그리퍼의 오이)은 없다.
+- 문이 열렸는지는 실행 후에도 확인하지 않는다. 그리퍼의 오이는 ICD-88 (Gripper Presence) 로
+  따로 보지만, 기본(``held_monitor_mode: log``) 은 기록만 하고 계획을 막지 않는다.
 <<<
 
 [ICD]
@@ -921,19 +961,29 @@ MSG_TYPE: cortex_msgs::msg::dds_::SubtaskCmd_
 QOS: Reliable
 FREQUENCY: 이벤트 (subtask 1건마다 1회)
 STATEMENT: >>>
-ICD-70 과 같은 타입이다. VLA 는 ``move_to`` 를 제외한 19개 action 을 처리하며,
-``instruction`` 에 영어 지시문이 함께 온다. 지시문은 ``config/vla_prompts.yaml`` 의 VLA 학습 문장을
-먼저 쓰고, 없으면 ``config/actions.yaml`` 의 템플릿으로 만든다 (예 ``Hand the cucumber to the person.``).
+ICD-70 과 같은 타입이다. VLA 는 ``move_to`` 를 제외한 action 을 처리하며, ``instruction`` 에
+영어 지시문이 함께 온다. 지시문은 ``config/vla_prompts.yaml`` 의 VLA 학습 문장이다. 표에 문장이 없는
+동작은 보내지 않는다 (규약 7 절). vla-inference 는 ``action`` 으로 진행도·정책 헤드(task family)를
+고른다 (``config/embodiment_map.yaml``: loco = align · approach, manip = open · pick,
+etc = close · handover).
 
 LLM 계획에 없는 동작이 끼어 나갈 수 있다 (``config/plan_rewrites.yaml``):
 
 - ``open`` 자동 삽입 (cortex #38): 문이 있는 곳(냉장고 · 찬장)에서 ``take_out`` · ``pick`` 하기 전에
   그 문을 여는 줄이 없으면 ``open(<문>)`` 을 넣고 "냉장고 문을 엽니다." 라고 말한다.
-- 시연 보정 (cortex #21): ``open(fridge_door)`` 과 ``pick`` · ``take_out`` 사이의 ``approach``,
-  ``pick`` · ``take_out`` 과 ``close(fridge_door)`` 사이의 ``step_back``. 말하지 않는다.
+- 시연 보정 (말하지 않는다):
+
+  - ``fridge_door_align`` (cortex #57): ``open(fridge_door)`` 앞에는 **항상** ``align(fridge)``. 앞 줄이
+    무엇이든, 계획이 ``open`` 으로 시작해도 넣는다 (``before`` 규칙). 자동 삽입한 ``open`` 앞에도 들어간다.
+  - ``fridge_reach`` (cortex #21): ``open(fridge_door)`` 과 ``pick`` · ``take_out`` 사이의 ``approach``.
+  - ``fridge_back_off`` (cortex #21): ``pick`` · ``take_out`` 과 ``close(fridge_door)`` 사이의 ``step_back``.
+    학습 문장이 없어 지금은 빠진다.
+
+  ``move_to(fridge)`` → ``open`` 사이의 ``approach`` (cortex #50) 는 ``align`` 으로 바뀌었다 (cortex #57).
+  냉장고 시연은 ``move_to · align · open · approach · pick`` 순서로 나간다.
 
 ``instruction`` 은 VLA 학습 문장과 글자까지 같아야 한다 — 문장 목록은 **Subtask 실행 규약**
-7 절. 빈 ``instruction`` 은 ``unsupported`` 로 FAILED 다. 송신 · 판정 · 취소 규칙도 같은 규약을 따른다.
+7 절. 송신 · 판정 · 취소 규칙도 같은 규약을 따른다.
 <<<
 PRECONDITION: vla-inference 정책 적재 완료
 COMMENT: >>>
@@ -942,8 +992,10 @@ COMMENT: >>>
 2026-09-28 (cortex ``03b6e1d``, #20) 부터 오케스트레이터가 VLA 에도 취소를 **즉시** 보낸다.
 이전에는 오케스트레이터가 스스로 "안전 지점까지 대기" 를 구현해 VLA 에 취소를 아예 보내지
 않았고, VLA 는 멈춰야 한다는 사실을 몰랐다. 지연 여부는 이제 모듈이 정한다.
-현재 vla-inference 는 취소를 다음 추론 주기(~0.5 s) 안에 바로 반영한다
-(``cancel_deferred`` 를 쓰지 않음).
+
+2026-11-17 vla-inference 재구성 (``ea573fc``) 이후 취소는 받는 즉시 RUNNING
+``cancel_deferred: settling`` 으로 답하고, 마지막 토큰에서 자세를 멈춘 뒤 몸이 멈추면
+IDLE ``cancelled`` 를 낸다 (규약 4 절의 유예 경로). 그 사이 오는 Cmd 는 무시한다.
 <<<
 RELATIONS:
 - TYPE: Parent
@@ -959,15 +1011,23 @@ RELATIONS:
 - TYPE: File
   VALUE: _src/cortex/src/cortex_cognition/config/vla_prompts.yaml
 - TYPE: File
+  VALUE: _src/cortex/src/cortex_cognition/config/plan_rewrites.yaml
+- TYPE: File
+  VALUE: _src/cortex/src/cortex_cognition/cortex_cognition/rewrite.py
+- TYPE: File
   VALUE: _src/cortex/src/cortex_cognition/cortex_cognition/planner.py
 - TYPE: File
   VALUE: _src/vla-inference/idl/cortex_subtask.idl
 - TYPE: File
-  VALUE: _src/vla-inference/src/vla/cortex/bridge.py
+  VALUE: _src/vla-inference/src/vla/io/cortex/cortex_cmd_reader.py
 - TYPE: File
-  VALUE: _src/vla-inference/src/vla/cortex/subtask_machine.py
+  VALUE: _src/vla-inference/src/vla/policy/state_machine/state_machine.py
 - TYPE: File
-  VALUE: _src/vla-inference/src/vla/progress_probe/probe_bank.py
+  VALUE: _src/vla-inference/src/vla/policy/sonic_policy/embodiment_select.py
+- TYPE: File
+  VALUE: _src/vla-inference/config/embodiment_map.yaml
+- TYPE: File
+  VALUE: _src/vla-inference/src/vla/policy/progress_estimator/probe_bank.py
 
 [ICD]
 UID: ICD-76
@@ -991,17 +1051,18 @@ COMMENT: >>>
 양측 구현 완료 (2026-09-26). VLA 의 ``progress`` 는 추정값이라 판정에 쓰지 않는다 —
 성공 여부는 ``status`` 만으로 판단한다.
 
-2026-10-04 진행도 판정이 vla-inference main 에 들어왔다 (#5):
+진행도 판정 (vla-inference #5 · #8, 2026-11-26 기준 ``feed814``):
 
-- **DONE**: 진행도 ≥ 0.70 이면 바로 DONE (``detail`` ``done (progress N.NN)``).
-- **FAILED**: 시작 10 s 뒤부터 진행도 < 0.55 · 기울기 < 0.027/s 가 3 s 이어지면
-  ``stalled at N.NN``. 임계값은 ``run_vla.py`` 플래그.
-- DONE · FAILED 3회 뒤 IDLE, ``progress`` 필드에 진행도를 채운다. RUNNING 중 Cmd 는 무시한다
-  (규약 1 절과 일치).
-- 진행도 헤드는 ``instruction`` 과 글자까지 같은 학습 문장의 것만 쓰인다 — 문장이 다르면 DONE 이
-  없고 단계 타임아웃(30 s)으로 끝난다 (규약 7 절 — 2026-10-15 기준 step_back · close · place ·
-  handover 미기입).
-- 가장 이른 정체 판정이 13 s 뒤라, 동작이 길면 오케스트레이터 단계 타임아웃(30 s)을 실측 후 늘려야 할 수 있다.
+- **DONE**: 진행도가 그 헤드의 DONE 기준(기본 0.70, ``probes.json`` 항목마다 따로 줄 수 있다) 이상이면
+  DONE (``detail`` ``done (progress N.NN)``). 기준에 0.08 이내로 가깝고 예측 동작이 1 s 동안 멈춰 있어도
+  DONE 이다 (still-DONE).
+- **FAILED**: 시작 60 s 뒤부터 진행도 < 0.55 · 기울기 < 0.027/s 가 20 s 이어지면 ``stalled at N.NN``.
+  실제로 막힌 경우만 잡도록 늦췄다. 임계값은 ``scripts/run_vla.py`` 플래그.
+- DONE · FAILED 는 몸이 멈출 때까지(최소 1.0 s, 최대 3.5 s) 유지한 뒤 IDLE 로 간다
+  (``settle_detector.py``: 관절 속도 다리 0.35 · 허리 0.25 · 팔 0.5 rad/s 아래가 0.5 s). DONE 이 동작
+  도중에 나기 때문이다. 상한 3.5 s 는 오케스트레이터 ``idle_wait_s`` (4 s) 아래로 맞춘 값이다.
+- RUNNING · 결과 유지 중 Cmd 는 무시한다 (규약 1 절과 일치). ``progress`` 필드에 진행도를 채운다.
+- 진행도 헤드는 ``instruction`` 과 글자까지 같은 학습 문장의 것만 쓰인다 (규약 7 절).
 <<<
 RELATIONS:
 - TYPE: Parent
@@ -1011,11 +1072,15 @@ RELATIONS:
   VALUE: SYS-REQ-44
   ROLE: Implements
 - TYPE: File
-  VALUE: _src/vla-inference/src/vla/cortex/bridge.py
+  VALUE: _src/vla-inference/src/vla/publisher/subtask_state_publisher.py
 - TYPE: File
-  VALUE: _src/vla-inference/src/vla/cortex/subtask_machine.py
+  VALUE: _src/vla-inference/src/vla/policy/state_machine/state_machine.py
 - TYPE: File
-  VALUE: _src/vla-inference/src/vla/progress_probe/progress_state.py
+  VALUE: _src/vla-inference/src/vla/policy/state_machine/settle_detector.py
+- TYPE: File
+  VALUE: _src/vla-inference/src/vla/policy/progress_estimator/progress_state.py
+- TYPE: File
+  VALUE: _src/vla-inference/src/vla/policy/progress_estimator/progress_estimator_config.py
 - TYPE: File
   VALUE: _src/vla-inference/src/common/cyclonedds/cortex_msgs.py
 - TYPE: File
@@ -1122,9 +1187,14 @@ STATEMENT: >>>
 <<<
 PRECONDITION: detector_node 기동 (실기 프로필은 가중치 파일 필요)
 COMMENT: >>>
-2026-10-05 YOLO 연동이 main 에 들어왔다 (cortex #29, 황재영). 실기 기본값(``cortex_params.yaml``)이
-``backend: yolo`` · fail-closed 로 바뀌었고, 데모(``llm_demo.launch.py``)만 ``always`` 스텁 · fail-open 이다.
-이전 정책 "안 보임일 때만 중단, 판정 불가는 진행" 은 데모 프로필에만 남았다.
+2026-10-05 YOLO 연동이 main 에 들어왔다 (cortex #29, 황재영). 2026-11-22 (cortex #60) 부터
+``cortex_params.yaml`` 기본값은 VLA 단독 벤치라 ``backend: always`` 스텁이고, 시연은
+``config/demo_full.yaml`` 을 겹쳐 ``backend: yolo`` · fail-closed 로 돈다 (규약 ``RULE-PRECHECK`` 4 절).
+오프라인 데모(``llm_demo.launch.py``)는 ``always`` 스텁 · fail-open 이다.
+
+2026-10-25 (cortex #52) 부터 카메라마다 모델을 따로 둔다: 사전 확인은 head 카메라
+(``yolo26s_fridge_cucumber_continued.pt``), 그리퍼 판정(ICD-88)은 right_wrist 카메라
+(``yolo26s_fridge_cucumber_wrist_background.pt``).
 
 대상 키 → YOLO 클래스: ``fridge_door`` · ``fridge`` → ``refrigerator``, ``cucumber`` → ``cucumber``,
 ``user`` → ``person`` (현재 가중치에 없어 ``unsupported_class``).
@@ -1225,14 +1295,15 @@ TITLE: Detections (detector → peers)
 COMM_TYPE: DDS Topic
 SOURCE: detector_node
 TARGET: Cortex
-TOPIC: /cortex/detections
+TOPIC: /cortex/detections · /cortex/detections/right_wrist
 MSG_TYPE: cortex_msgs/DetectionArray
 QOS: BestEffort
-FREQUENCY: 8 Hz
+FREQUENCY: 카메라마다 8 Hz
 STATEMENT: >>>
 ``Detection`` 배열 (``label`` · ``confidence`` · bbox) + ``model`` · ``infer_ms``. 최근 추론 결과를
 그대로 공개한다. ``header`` 의 시각 · ``frame_id`` 는 추론한 영상 프레임의 원본 값이다.
-실기 프로필(``backend: yolo``)에서만 나온다.
+head 카메라는 ``/cortex/detections``, right_wrist 카메라는 ``/cortex/detections/right_wrist``
+(``cameras.<이름>.detections_topic``) 로 나간다. ``backend: yolo`` (시연 프로필)에서만 나온다.
 <<<
 PRECONDITION: detector_node 기동
 COMMENT: >>>
@@ -1249,6 +1320,56 @@ RELATIONS:
   VALUE: _src/cortex/src/cortex_msgs/msg/DetectionArray.msg
 - TYPE: File
   VALUE: _src/cortex/src/cortex_msgs/msg/Detection.msg
+
+[ICD]
+UID: ICD-88
+TITLE: Gripper Presence (detector → orchestrator)
+COMM_TYPE: DDS Topic
+SOURCE: detector_node
+TARGET: orchestrator_node
+TOPIC: /cortex/gripper_presence
+MSG_TYPE: cortex_msgs/GripperPresence
+QOS: Reliable
+FREQUENCY: 상태가 바뀔 때마다 + 0.5 s 하트비트
+STATEMENT: >>>
+``stamp`` (판정에 쓴 가장 새 프레임 시각) + ``camera_ok`` (false 면 모든 키가 UNKNOWN)
++ ``objects`` (``ObjectPresence`` 배열: ``key`` 어휘 키 · ``state`` 0 UNKNOWN · 1 PRESENT · 2 ABSENT ·
+``confidence``).
+
+right_wrist 카메라 영상에서 그리퍼 영역(``gripper_roi``, 정규화 좌·상·우·하) 안에 대상
+(``gripper_keys``, 현재 ``cucumber``) 이 보이는지 판정해 낸다. detector 는 계획을 모르고, 그 결과가
+무엇을 뜻하는지는 오케스트레이터가 정한다.
+<<<
+PRECONDITION: detector_node 기동, ``backend: yolo`` (시연 프로필), ``gripper_roi`` 보정
+COMMENT: >>>
+2026-10-25 cortex #51 (보유 감시) · #52 (손목 모델) 로 들어왔다. 오케스트레이터는 ``pick`` · ``take_out``
+· ``receive`` 가 DONE 이면 그 물건을 ``holding`` 으로 두고, ``place`` · ``put_in`` · ``handover`` 가 끝날
+때까지 이 토픽으로 감시한다 (``hold.py``).
+
+- ``held_monitor_mode: log`` (기본): 판정을 기록만 한다. ``enforce`` 면 ABSENT 가 다음 단계의 시작을
+  막거나 실행 중 단계를 취소한다.
+- ``held_unknown``: ``enforce`` 에서 UNKNOWN (카메라 · 검출기 이상) 일 때 ``warn`` 진행 · ``fail`` 중단.
+- ``held_heartbeat_timeout_s`` (1.0 s) 동안 메시지가 없으면 마지막 값을 믿지 않고 UNKNOWN 으로 본다.
+- ``gripper_roi: [0, 0, 0, 0]`` 은 미설정이라 항상 UNKNOWN 이다. 시험값은 cortex #54 (미병합) 에서 다룬다.
+
+판정 규약 상세는 cortex ``docs/gripper_presence.md``.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-REQ-44
+  ROLE: Implements
+- TYPE: File
+  VALUE: _src/cortex/src/cortex_perception/cortex_perception/detector_node.py
+- TYPE: File
+  VALUE: _src/cortex/src/cortex_perception/cortex_perception/gripper.py
+- TYPE: File
+  VALUE: _src/cortex/src/cortex_cognition/cortex_cognition/hold.py
+- TYPE: File
+  VALUE: _src/cortex/src/cortex_cognition/cortex_cognition/orchestrator_node.py
+- TYPE: File
+  VALUE: _src/cortex/src/cortex_msgs/msg/GripperPresence.msg
+- TYPE: File
+  VALUE: _src/cortex/src/cortex_msgs/msg/ObjectPresence.msg
 
 [ICD]
 UID: ICD-72
@@ -1286,6 +1407,63 @@ RELATIONS:
   VALUE: _src/gearsonic-inference/include/motion/nav_cmd_receiver.hpp
 - TYPE: File
   VALUE: _src/gearsonic-inference/src/motion/input_handler.cpp
+
+[ICD]
+UID: ICD-89
+TITLE: Latent Action (vla-inference → gearsonic)
+COMM_TYPE: DDS Topic
+SOURCE: vla-inference
+TARGET: gearsonic
+TOPIC: rt/kist/latent_action
+MSG_TYPE: kist_msgs::LatentActionStep
+QOS: Reliable
+FREQUENCY: 50 Hz (SONIC 제어 주기)
+STATEMENT: >>>
+``seq`` (발행 단조 증가) + ``stamp_ns`` (발행 시각, epoch ns) + ``frame_index`` (재생 프레임 번호, 시작 자세에서
+0) + ``token_state[64]`` (전신 디코더 입력 토큰) + ``left_hand_joints[7]`` · ``right_hand_joints[7]``
+(Dex3 목표 관절, 모터 순서 엄지 3 · 검지 2 · 중지 2).
+
+VLA 정책이 내는 동작 묶음(chunk)을 50 Hz 토큰 스트림으로 풀어 보낸다. gearsonic 의 ``VlaTokenReceiver``
+가 받아 전신 제어기의 정책 디코더와 Dex3 손 명령에 쓴다.
+<<<
+PRECONDITION: gearsonic 실행 + 원점(kNormal) 상태 + VR 텔레옵 미사용 + E-STOP 미발효
+COMMENT: >>>
+양측 구현 완료. QoS 는 Reliable + KeepLast(1) ("최신 값만") 이다 — gearsonic 이 Unitree
+``ChannelSubscriber`` 로 받아 리더 QoS 를 정할 수 없으므로, Reliable 리더와 BestEffort 리더 모두와 맞는
+Reliable 로 쓴다.
+
+gearsonic 쪽 판정 (``control_arbiter.hpp`` · ``vla_latent_action.hpp``):
+
+- 원점에서 200 ms 이내의 새 토큰이 오면 VLA 가 로봇을 잡는다 (kVla). 먼저 잡은 쪽이 놓을 때까지
+  유지하며, VLA 가 잡고 있는 동안 VR 텔레옵 진입은 무시한다. VR E-STOP 은 이 중재와 무관하게 항상 우선이다.
+- 토큰이 500 ms 넘게 끊기면 스트림 상실로 보고 1 s 동안 안전 서기 토큰으로 섞은 뒤 원점으로 돌아간다.
+- 한 subtask 가 끝나면(ICD-76 DONE · FAILED · 취소) vla-inference 는 마지막 토큰에서 자세를 멈춘다.
+  다음 subtask 의 첫 묶음은 그 자세에서 0.4 s 섞어 들어간다 (``--handover-blend-s``), 세션 첫 묶음 전에는
+  학습 시작 자세를 1 s 보낸다 (``--lead-in-s``).
+
+같은 IDL 의 ``rt/kist/wbc_command`` (``WbcCommand``) 는 예약만 되어 있고 구독하는 곳이 없다.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-REQ-31
+  ROLE: Implements
+- TYPE: Parent
+  VALUE: SYS-REQ-43
+  ROLE: Implements
+- TYPE: File
+  VALUE: _src/vla-inference/idl/kist_latent_action.idl
+- TYPE: File
+  VALUE: _src/vla-inference/src/vla/publisher/latent_action_streamer.py
+- TYPE: File
+  VALUE: _src/vla-inference/src/vla/publisher/chunking/chunk_cursor.py
+- TYPE: File
+  VALUE: _src/vla-inference/src/common/cyclonedds/kist_msgs.py
+- TYPE: File
+  VALUE: _src/gearsonic-inference/include/vla/vla_latent_action.hpp
+- TYPE: File
+  VALUE: _src/gearsonic-inference/src/vla/vla_token_receiver.cpp
+- TYPE: File
+  VALUE: _src/gearsonic-inference/include/control/control_arbiter.hpp
 
 [[/SECTION]]
 

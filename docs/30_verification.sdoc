@@ -73,6 +73,9 @@ STATEMENT: >>>
    오케스트레이터가 END 를 기다리지 않고 바로 발사한다 (ICD-77 · ICD-78 · ICD-70).
 2. G1이 조리대에서 냉장고 앞까지 자율 보행한다.
 3. nav 이 ``SubtaskState`` 를 ``DONE`` 으로 돌려주고, 오케스트레이터가 ``at`` 을 ``fridge`` 로 갱신한다.
+
+시연 프로필(``detector_profile:=config/demo_full.yaml``) 로 띄운다. cortex 기본값은 VLA 단독 벤치라
+``move_to`` 를 nav 에 보내지 않고 도착한 것으로 처리한다 (``skip_nav``, cortex #58 · #60).
 <<<
 EXPECTED: >>>
 G1이 장애물과 충돌 없이 냉장고 정면에 정지하고, ``DONE`` 수신 후 다음 subtask 로 진행한다.
@@ -98,17 +101,20 @@ UID: TC-103
 TITLE: 냉장고 문 개방 (open_door)
 METHOD: Demonstration
 STATEMENT: >>>
-1. 조작 직전에 오케스트레이터가 ``CheckTarget(fridge_door)`` 로 대상이 지금 보이는지 확인한다 (ICD-79).
-2. 확인되면 ``open(fridge_door)`` 을 ``instruction`` "Open the refrigerator door." 와 함께 VLA 로 발사한다 (ICD-75).
-3. VLA 정책이 카메라·관절 상태로부터 전신 동작을 생성하고, 균형 보정을 거쳐 관절 명령으로 실행된다.
+1. ``open(fridge_door)`` 앞에 시연 보정 ``align(fridge)`` 가 끼어 VLA 로 먼저 나간다 (ICD-75, cortex #57).
+   계획이 ``open`` 으로 시작해도 ("이동하지 말고 냉장고 문 열어줘") 들어간다.
+2. 조작 직전에 오케스트레이터가 ``CheckTarget(fridge_door)`` 로 대상이 지금 보이는지 확인한다 (ICD-79).
+3. 확인되면 ``open(fridge_door)`` 을 VLA 학습 문장 "Touch inside the red marker with the right hand and
+   push the fridge door open with the left hand." 와 함께 발사한다 (ICD-75).
+4. VLA 정책이 카메라·관절 상태로부터 전신 동작을 생성하고 (ICD-89), 균형 보정을 거쳐 관절 명령으로 실행된다.
 <<<
 EXPECTED: >>>
 G1이 균형을 잃지 않고 문을 열며, 동작 중 관절 명령이 끊기거나 급격히 튀지 않는다.
-VLA 가 ``DONE`` 을 돌려주면 다음 subtask 로 진행한다.
+VLA 가 ``DONE`` 을 돌려주고 몸이 멈춘 뒤 ``IDLE`` 을 내면 (``idle_wait_s`` 4 s 안) 다음 subtask 로 진행한다.
 
-사전 확인이 "안 보임" 이면 "냉장고 문이 보이지 않습니다" 안내 후 계획을 중단한다. 검출기가
-없거나 프레임이 없어 **판정 자체가 불가능한 경우는 진행한다**\ (fail-open) — 판정기 고장으로
-로봇이 서 버리는 쪽이 더 나쁘다.
+사전 확인이 "안 보임" 이면 "냉장고 문이 보이지 않습니다" 안내 후 계획을 중단한다. 시연 프로필은
+fail-closed 라 검출기가 없거나 프레임이 없어 **판정 자체가 불가능한 경우에도** 재확인 뒤 중단한다
+(``RULE-PRECHECK`` 3 절).
 <<<
 RELATIONS:
 - TYPE: Parent
@@ -132,11 +138,13 @@ UID: TC-104
 TITLE: 오이 파지 (grasp_cucumber)
 METHOD: Demonstration
 STATEMENT: >>>
-1. ``CheckTarget(cucumber)`` 로 오이가 보이는지 확인한 뒤 (냉장고는 확인하지 않는다, cortex #46)
-   ``take_out(cucumber, fridge)`` 를 VLA 학습 문장 "Reach out with the right hand and pick up the
-   cucumber inside the fridge." 와 함께 발사한다 (``pick(cucumber)`` 과 같은 문장, cortex #45).
-2. G1이 오이를 인식하고 파지한다.
-3. VLA 가 ``DONE`` 을 돌려주면 오케스트레이터가 ``holding`` 을 ``cucumber`` 로 갱신한다.
+1. 문을 연 뒤 시연 보정 ``approach(fridge)`` 가 먼저 나간다 (ICD-75).
+2. LLM 이 낸 ``take_out(cucumber, fridge)`` 는 ``pick(cucumber)`` 로 바뀌어 나간다 (cortex #58).
+   ``CheckTarget(cucumber)`` 로 오이가 보이는지 확인한 뒤 (냉장고는 확인하지 않는다, cortex #46)
+   VLA 학습 문장 "Reach out with the right hand and pick up the cucumber inside the fridge." 와 함께 발사한다.
+3. G1이 오이를 인식하고 파지한다.
+4. VLA 가 ``DONE`` 을 돌려주면 오케스트레이터가 ``holding`` 을 ``cucumber`` 로 갱신하고, 손목 카메라의
+   그리퍼 판정(ICD-88) 을 기록하기 시작한다.
 <<<
 EXPECTED: >>>
 오이가 떨어뜨려지지 않고 그리퍼에 유지된 상태로 ``DONE`` 이 오고, ``holding`` 이 갱신된다.
@@ -144,7 +152,8 @@ EXPECTED: >>>
 <<<
 COMMENT: >>>
 성공 여부는 VLA 가 돌려주는 ``status`` 로만 판단한다. ``progress`` 는 추정값이라 판정에 쓰지 않는다.
-파지 판정을 joint_state(기하) 와 묶어 강화하는 것은 별건으로 남아 있다.
+그리퍼 판정(ICD-88) 은 기본 ``held_monitor_mode: log`` 라 기록만 한다. 이 TC 의 로그로 손목 인식 성능을
+보고 ``enforce`` 전환을 정한다.
 <<<
 RELATIONS:
 - TYPE: Parent
@@ -166,6 +175,14 @@ STATEMENT: >>>
 <<<
 EXPECTED: >>>
 이동 중 파지 상태가 유지되고, 오이가 tray 지정 위치에 놓인다. 완료 안내 음성("모두 마쳤습니다.", cortex #41)이 출력되며 시나리오가 정상 종료된다.
+<<<
+COMMENT: >>>
+⚠ 2026-11-30 현재 이 TC 는 끝까지 갈 수 없다. cortex ``vla_prompts.yaml`` 에 ``handover(cucumber,user)``
+학습 문장이 비어 있어, cortex #58 이후 오케스트레이터가 ``handover`` 단계에서 계획을 멈춘다
+(``RULE-SUBTASK`` 7 절). vla-inference 는 ``handover`` 를 etc 헤드로 돌릴 준비가 되어 있다
+(``embodiment_map.yaml``) — VLA 팀이 학습 문장을 채우면 풀린다.
+
+``close(fridge_door)`` 는 뒤로 물러서며 닫는 한 동작이고, 그 앞의 ``step_back`` 보정은 학습 문장이 없어 빠진다.
 <<<
 RELATIONS:
 - TYPE: Parent
