@@ -448,12 +448,14 @@ STATEMENT: >>>
    <div style="overflow-x:auto; max-width:100%;">
    <pre class="mermaid">
       flowchart TB
+        subgraph onboard["Unitree G1 (NX) — Onboard"]
+          n_gearsonic["gearsonic"]
+        end
         subgraph workstation["PC (RTX 4090) — Workstation"]
           n_orchestrator_node["orchestrator_node"]
           n_llm_node["llm_node"]
           n_detector_node["detector_node"]
           n_vla_inference["vla-inference"]
-          n_gearsonic["gearsonic"]
           n_nav_planner["nav-planner"]
           n_Cortex["Cortex"]
         end
@@ -1940,8 +1942,6 @@ STATEMENT: >>>
       flowchart TB
         subgraph onboard["Unitree G1 (NX) — Onboard"]
           n_G1["G1"]
-        end
-        subgraph workstation["PC (RTX 4090) — Workstation"]
           n_gearsonic["gearsonic"]
         end
 

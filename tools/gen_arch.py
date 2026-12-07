@@ -46,7 +46,7 @@ ZONES: list[tuple[str, str, list[str]]] = [
     (
         "onboard",
         "Unitree G1 (NX) — Onboard",
-        ["G1", "ext-sensor-io"],
+        ["G1", "ext-sensor-io", "gearsonic"],  # gearsonic 은 안전을 위해 온보드 Orin 에서 돈다 (PC 링크가 끊겨도 제어 루프 유지)
     ),
     (
         "workstation",
@@ -60,7 +60,6 @@ ZONES: list[tuple[str, str, list[str]]] = [
             "tts_node",
             "gui_bridge_node",
             "vla-inference",
-            "gearsonic",
             "nav-planner",
             "FAST-LIO engine",
             "Cortex",
